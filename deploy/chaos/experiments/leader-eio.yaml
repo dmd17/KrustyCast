@@ -1,0 +1,13 @@
+# EIO on 1% of the first leader's file operations under /data: it aborts,
+# restarts, and a new leader takes over.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: IOChaos
+metadata: {name: leader-eio, namespace: krusty}
+spec:
+  action: fault
+  mode: one
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty, role: leader}}
+  volumePath: /data
+  path: /data/**/*
+  errno: 5
+  percent: 1

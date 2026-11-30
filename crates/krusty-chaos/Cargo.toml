@@ -1,0 +1,13 @@
+[package]
+name = "krusty-chaos"
+version = "0.1.0"
+description = "End-to-end workload and checker for KrustyCast under faults: tests/processes.rs in krusty-node, and chaos runs on a Kubernetes cluster (deploy/chaos)."
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+krusty-client = { path = "../krusty-client" }
+krusty-wire = { path = "../krusty-wire" }

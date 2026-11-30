@@ -1,0 +1,9 @@
+# 30% loss on the checker's traffic: SUBMITs, outcomes, the feed, RECOVER.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: client-loss, namespace: krusty}
+spec:
+  action: loss
+  mode: all
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty-checker}}
+  loss: {loss: "30", correlation: "25"}

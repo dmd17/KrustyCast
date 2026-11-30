@@ -1,0 +1,9 @@
+# 5% of every node's packets corrupted (bit errors below UDP).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: net-corrupt, namespace: krusty}
+spec:
+  action: corrupt
+  mode: all
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  corrupt: {corrupt: "5", correlation: "0"}

@@ -1,0 +1,12 @@
+# 20 ms latency on half the file operations under /data on one node.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: IOChaos
+metadata: {name: io-delay, namespace: krusty}
+spec:
+  action: latency
+  mode: one
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  volumePath: /data
+  path: /data/**/*
+  delay: 20ms
+  percent: 50

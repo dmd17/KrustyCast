@@ -1,0 +1,40 @@
+# One ClusterIP Service per node, so peers and clients keep one address for
+# a node across pod restarts (a restarted pod gets a new IP), and one for
+# the checker's feed. Created first: the node configs name these IPs.
+apiVersion: v1
+kind: Service
+metadata: {name: krusty-1, namespace: krusty}
+spec:
+  selector: {statefulset.kubernetes.io/pod-name: krusty-0}
+  ports:
+    - {name: ingress, protocol: UDP, port: 7000}
+    - {name: recovery, protocol: UDP, port: 7001}
+    - {name: peer, protocol: UDP, port: 7002}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: krusty-2, namespace: krusty}
+spec:
+  selector: {statefulset.kubernetes.io/pod-name: krusty-1}
+  ports:
+    - {name: ingress, protocol: UDP, port: 7000}
+    - {name: recovery, protocol: UDP, port: 7001}
+    - {name: peer, protocol: UDP, port: 7002}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: krusty-3, namespace: krusty}
+spec:
+  selector: {statefulset.kubernetes.io/pod-name: krusty-2}
+  ports:
+    - {name: ingress, protocol: UDP, port: 7000}
+    - {name: recovery, protocol: UDP, port: 7001}
+    - {name: peer, protocol: UDP, port: 7002}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: krusty-checker, namespace: krusty}
+spec:
+  selector: {app: krusty-checker}
+  ports:
+    - {name: feed, protocol: UDP, port: 7900}

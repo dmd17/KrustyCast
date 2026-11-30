@@ -1,0 +1,18 @@
+# Every 15 s, one node is cut off from the other two, both ways, for 8 s.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Schedule
+metadata: {name: net-partition, namespace: krusty}
+spec:
+  schedule: "@every 15s"
+  historyLimit: 10
+  concurrencyPolicy: Forbid
+  type: NetworkChaos
+  networkChaos:
+    action: partition
+    mode: one
+    selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+    direction: both
+    target:
+      mode: all
+      selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+    duration: "8s"

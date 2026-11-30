@@ -1,0 +1,10 @@
+# One node's realtime clock 10 minutes ahead (Raft uses monotonic time; the
+# leader's message timestamps use the wall clock).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: TimeChaos
+metadata: {name: time-ahead, namespace: krusty}
+spec:
+  mode: one
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  timeOffset: "10m"
+  clockIds: [CLOCK_REALTIME]

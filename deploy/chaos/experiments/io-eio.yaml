@@ -1,0 +1,13 @@
+# EIO on 1% of file operations under /data on one node: storage errors are
+# fatal, so the node exits and restarts (from what reached its files).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: IOChaos
+metadata: {name: io-eio, namespace: krusty}
+spec:
+  action: fault
+  mode: one
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  volumePath: /data
+  path: /data/**/*
+  errno: 5
+  percent: 1

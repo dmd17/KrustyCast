@@ -32,3 +32,5 @@ moldudp = "0.1.1"
 krusty-stream = { path = "../krusty-stream" }
 # Clients for tests/processes.rs (real node processes under faults).
 krusty-client = { path = "../krusty-client" }
+# The workload and checker of tests/processes.rs.
+krusty-chaos = { path = "../krusty-chaos" }

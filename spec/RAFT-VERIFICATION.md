@@ -403,6 +403,37 @@ with the trace (the log and per-message maps). So traces are checked on
 short runs (30 msg/s per publisher), and long runs at higher rates are
 checked end to end only.
 
+*Chaos Mesh on Kubernetes (2026-11-30, issue #19, `deploy/chaos/`).*
+The same workload and checks (now the `krusty-chaos` crate, shared with
+processes.rs) against three `krusty-node` pods on a local kind cluster,
+with the kernel's faults from Chaos Mesh 2.8.8: `tc netem` (partitions,
+loss, delay with jitter, duplication, corruption) on node and client
+traffic, I/O latency and EIO on the storage volume, realtime clock skew,
+CPU stress, pod kills. The checker also fails a run whose feed
+timestamps go backwards. Each node's shell trace is kept on its volume
+and checked against Cluster.tla.
+
+- 12 experiments at random targets, 60 s at 300 msg/s per publisher: all
+  pass (36,000 messages each). Each was confirmed injected. EIO made a
+  node abort ("storage failure (write): Input/output error"), restart
+  and rejoin.
+- Random targets mostly hit followers: only 2 of those 12 runs changed
+  the leader. So `run.sh` labels the leader (`role=leader`, from
+  `raft_role`) every second, and 5 `leader-*` experiments target it.
+  They pass too, with 1–5 leaders per run. In leader-clock the first
+  leader's clock ran 10 minutes ahead and three later leaders with
+  correct clocks followed; feed timestamps never went back.
+- Trace-checked short runs (30 s at 30 msg/s): 5 random-target and 3
+  leader-targeted experiments, 24 traces, all accepted by Cluster.tla,
+  including restarts after kills and after EIO aborts, and 2–3 leaders
+  per leader-targeted run. The longest (6,287 records) took 16 minutes
+  of TLC (#9).
+- No bug in KrustyCast turned up. Two in the harness did: the labeller
+  read the wrong metrics file on two of the nodes, so the first
+  leader-targeted batch selected nothing (caught because leadership never
+  changed); and Chaos Mesh cannot recover a TimeChaos whose pod was
+  killed, so its finalizer blocked deletion: `run.sh` now forces it.
+
 Still to do for A: Raft traces from the node itself, checked against
 RaftKC. The trace writer and its plans are in krusty-raft's test harness
 (`tests/trace.rs`). They need to move into the library behind a feature,

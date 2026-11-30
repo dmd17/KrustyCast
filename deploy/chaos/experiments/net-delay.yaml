@@ -1,0 +1,9 @@
+# 10 ms delay with 20 ms jitter (reorders) on every node's traffic.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: net-delay, namespace: krusty}
+spec:
+  action: delay
+  mode: all
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  delay: {latency: "10ms", jitter: "20ms", correlation: "0"}

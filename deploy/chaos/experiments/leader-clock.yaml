@@ -1,0 +1,26 @@
+# The first leader's realtime clock 10 minutes ahead, so its entries carry
+# timestamps 10 minutes in the future; then the leader is killed every 15 s.
+# Later leaders, with correct clocks, must not put an earlier timestamp on
+# the feed (entry timestamps are made monotonic across leaders; the checker
+# fails a run whose feed timestamps go back).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: TimeChaos
+metadata: {name: leader-clock, namespace: krusty}
+spec:
+  mode: one
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty, role: leader}}
+  timeOffset: "10m"
+  clockIds: [CLOCK_REALTIME]
+---
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Schedule
+metadata: {name: leader-clock-kill, namespace: krusty}
+spec:
+  schedule: "@every 15s"
+  historyLimit: 10
+  concurrencyPolicy: Forbid
+  type: PodChaos
+  podChaos:
+    action: pod-kill
+    mode: one
+    selector: {namespaces: [krusty], labelSelectors: {app: krusty, role: leader}}

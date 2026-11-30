@@ -36,12 +36,8 @@
 //! id in the message, not the source address, so the proxy is invisible.
 //! Clients reach the nodes directly.
 
-use krusty_client::{
-    Consumer, ConsumerConfig, ConsumerEvent, GapPolicy, Publisher, PublisherConfig, PublisherEvent,
-};
-use krusty_wire::ingress::Append;
-use krusty_wire::stream::{self, Frame};
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use krusty_chaos::{Workload, WorkloadConfig};
+use std::collections::{BinaryHeap, HashMap};
 use std::net::{SocketAddrV4, UdpSocket};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -474,94 +470,6 @@ fn undo(u: Undo, net: &Net, procs: &mut [Proc], down: &mut [bool]) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The stream as one node serves it.
-
-/// Reads messages 1..=last from `node`'s recovery address alone, for at
-/// most `wait`: what it served, and why it stopped short, if it did.
-fn stream_of(node: SocketAddrV4, last: u64, wait: Duration) -> (Vec<Vec<u8>>, Option<String>) {
-    let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
-    sock.set_read_timeout(Some(Duration::from_millis(50)))
-        .unwrap();
-    let mut got: Vec<Vec<u8>> = Vec::new();
-    let mut req = [0u8; 64];
-    let mut buf = vec![0u8; 65_536];
-    let deadline = Instant::now() + wait;
-    while (got.len() as u64) < last {
-        if Instant::now() > deadline {
-            let why = format!("stuck at {} of {last}", got.len());
-            return (got, Some(why));
-        }
-        let from = got.len() as u64 + 1;
-        let count = (last + 1 - from).min(1024);
-        let n = stream::encode_recover(&mut req, STREAM, from, count).unwrap();
-        sock.send_to(&req[..n], node).unwrap();
-        while let Ok(n) = sock.recv(&mut buf) {
-            match Frame::decode(&buf[..n]) {
-                Ok(Frame::Data(d)) => {
-                    for m in d.messages() {
-                        if m.seqno == got.len() as u64 + 1 && m.seqno <= last {
-                            got.push(m.payload.to_vec());
-                        }
-                    }
-                }
-                Ok(Frame::Unavailable { .. }) => {
-                    return (got, Some(format!("UNAVAILABLE from {from}")));
-                }
-                _ => {}
-            }
-        }
-    }
-    (got, None)
-}
-
-/// Where each node's stream departs from the feed the consumer saw (a
-/// safety violation), as far as each node serves it.
-fn divergence(recovery: &[SocketAddrV4], feed: &[Vec<u8>]) -> Vec<String> {
-    let mut out = Vec::new();
-    for (k, r) in recovery.iter().enumerate() {
-        let (s, why) = stream_of(*r, feed.len() as u64, Duration::from_secs(3));
-        if let Some(i) = s.iter().zip(feed).position(|(a, b)| a != b) {
-            out.push(format!(
-                "node {} differs from the feed at seqno {}",
-                k + 1,
-                i + 1
-            ));
-        } else if (s.len()) < feed.len() {
-            // What the feed published, no node may forget: ACCEPTED data lost.
-            out.push(format!(
-                "node {} agrees with the feed but serves only {} of {} ({})",
-                k + 1,
-                s.len(),
-                feed.len(),
-                why.unwrap_or_default()
-            ));
-        }
-    }
-    out
-}
-
-// ---------------------------------------------------------------------------
-
-/// A message's payload names it: client, incarnation, client seqno.
-fn payload(client: u32, inc: u64, seq: u64) -> [u8; 20] {
-    let mut p = [0u8; 20];
-    p[..4].copy_from_slice(&client.to_le_bytes());
-    p[4..12].copy_from_slice(&inc.to_le_bytes());
-    p[12..].copy_from_slice(&seq.to_le_bytes());
-    p
-}
-
-struct Client {
-    id: u32,
-    p: Publisher,
-    inc: u64,
-    accepted: Vec<((u64, u64), u64)>,
-    failed: u64,
-    restarts: u64,
-    next_seq: u64,
-}
-
 #[test]
 #[ignore]
 fn processes_under_faults() {
@@ -678,30 +586,15 @@ fn processes_under_faults() {
         p.start();
     }
 
-    let mut clients: Vec<Client> = (1..=2)
-        .map(|id| {
-            let mut cfg = PublisherConfig::new(id, ingress.clone());
-            cfg.max_attempts = u32::MAX;
-            let p = Publisher::new(cfg).unwrap();
-            Client {
-                id,
-                inc: p.incarnation(),
-                p,
-                accepted: Vec::new(),
-                failed: 0,
-                restarts: 0,
-                next_seq: 1,
-            }
-        })
-        .collect();
-    let mut ccfg = ConsumerConfig::new(feed, recovery.clone());
-    ccfg.stream_id = Some(STREAM);
-    ccfg.start_seqno = Some(1);
-    ccfg.gap_policy = GapPolicy::Wait;
-    ccfg.max_payload = 64;
-    let mut consumer = Consumer::new(ccfg).unwrap();
-    let mut feed_seen: Vec<Vec<u8>> = Vec::new();
-    let mut lost = 0u64;
+    let mut w = Workload::new(WorkloadConfig {
+        ingress: ingress.clone(),
+        recovery: recovery.clone(),
+        feed,
+        stream_id: STREAM,
+        publishers: 2,
+        rate,
+    })
+    .unwrap();
 
     let mut rng = Rng(seed);
     let mut down = [false; N];
@@ -710,7 +603,6 @@ fn processes_under_faults() {
     let start = Instant::now();
     let faults_end = start + Duration::from_secs(secs);
     let mut next_fault = start + Duration::from_millis(500);
-    let mut sent_by = [0u64; 2];
     let mut healed_at: Option<Instant> = None;
 
     loop {
@@ -756,6 +648,7 @@ fn processes_under_faults() {
                 procs[pair_x].resume();
             }
             healed_at = Some(now);
+            w.stop_sending();
         } else if now < faults_end {
             if now >= next_fault && active.len() < 2 {
                 if let Some(u) = inject(&mut rng, &net, &mut procs, &mut down, power) {
@@ -785,65 +678,15 @@ fn processes_under_faults() {
                  healed {ending:?} with {:?} in flight",
                 net.forwarded.load(Ordering::Relaxed),
                 net.dropped.load(Ordering::Relaxed),
-                clients.iter().map(|c| c.p.in_flight()).collect::<Vec<_>>()
+                w.in_flight()
             );
+            w.stop_sending();
         }
-        // Load, while the faults last.
-        let elapsed = now.duration_since(start).as_secs_f64();
-        for (c, sent) in clients.iter_mut().zip(sent_by.iter_mut()) {
-            while now < faults_end && (*sent as f64) < elapsed * rate as f64 {
-                // Seqnos run 1, 2, ... within an incarnation.
-                let m = payload(c.id, c.inc, c.next_seq);
-                match c.p.submit(Append::Unconditional, &m) {
-                    Ok(seq) => assert_eq!(seq, c.next_seq),
-                    Err(_) => break, // window full: later
-                }
-                c.next_seq += 1;
-                *sent += 1;
-            }
-        }
-        for c in &mut clients {
-            let (id, inc) = (c.id, &mut c.inc);
-            let (acc, failed, restarts, next_seq) = (
-                &mut c.accepted,
-                &mut c.failed,
-                &mut c.restarts,
-                &mut c.next_seq,
-            );
-            c.p.poll(|e| match e {
-                PublisherEvent::Accepted {
-                    client_seqno,
-                    global_seqno,
-                } => acc.push(((*inc, client_seqno), global_seqno)),
-                PublisherEvent::Failed { .. } => *failed += 1,
-                PublisherEvent::Restarted { incarnation } => {
-                    *inc = incarnation;
-                    *next_seq = 1;
-                    *restarts += 1;
-                }
-                PublisherEvent::Rejected { .. } => panic!("client {id}: unexpected REJECTED"),
-            })
-            .unwrap();
-        }
-        consumer
-            .poll(|e| match e {
-                ConsumerEvent::Message(d) => {
-                    assert_eq!(d.seqno, feed_seen.len() as u64 + 1, "feed out of order");
-                    feed_seen.push(d.payload.to_vec());
-                }
-                ConsumerEvent::Lost { count } => lost += count,
-                ConsumerEvent::EndOfStream => panic!("unexpected end of stream"),
-            })
-            .unwrap();
+        // Load while the faults last (stop_sending above), and polling.
+        w.step().unwrap_or_else(|e| panic!("{e}"));
         // Done: every message answered and the feed has everything accepted.
         if let Some(h) = healed_at {
-            let answered = clients.iter().all(|c| c.p.in_flight() == 0);
-            let top = clients
-                .iter()
-                .flat_map(|c| c.accepted.iter().map(|a| a.1))
-                .max()
-                .unwrap_or(0);
-            if answered && feed_seen.len() as u64 >= top {
+            if w.settled() {
                 println!(
                     "settled {:.1} ms after healing",
                     h.elapsed().as_secs_f64() * 1e3
@@ -851,72 +694,26 @@ fn processes_under_faults() {
                 break;
             }
             if h.elapsed() > Duration::from_secs(30) {
-                let inflight: Vec<usize> = clients.iter().map(|c| c.p.in_flight()).collect();
-                let diverged = divergence(&recovery, &feed_seen);
                 panic!(
-                    "liveness: 30 s after healing, in flight {inflight:?}, feed at {} of {top}; \
-                     streams: {diverged:?}; logs in {}",
-                    feed_seen.len(),
+                    "liveness: 30 s after healing, in flight {:?}, feed at {} of {}; \
+                     streams: {:?}; logs in {}",
+                    w.in_flight(),
+                    w.feed.len(),
+                    w.top_accepted(),
+                    w.divergence(),
                     dir.display()
                 );
             }
         }
         std::thread::sleep(Duration::from_micros(200));
     }
-    // Late messages still on their way to the feed (resends of failed ones
-    // are not expected: nothing fails with unlimited attempts).
-    let deadline = Instant::now() + Duration::from_millis(500);
-    while Instant::now() < deadline {
-        consumer
-            .poll(|e| {
-                if let ConsumerEvent::Message(d) = e {
-                    assert_eq!(d.seqno, feed_seen.len() as u64 + 1);
-                    feed_seen.push(d.payload.to_vec());
-                }
-            })
-            .unwrap();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-
-    // Safety.
-    assert_eq!(lost, 0, "the consumer reported loss");
-    let mut seen = HashSet::new();
-    for (k, m) in feed_seen.iter().enumerate() {
-        assert!(
-            seen.insert(m.clone()),
-            "message twice in the feed (at {})",
-            k + 1
-        );
-    }
-    let mut accepted = 0;
-    for c in &clients {
-        assert_eq!(c.failed, 0, "client {}: messages failed", c.id);
-        for &((inc, seq), g) in &c.accepted {
-            accepted += 1;
-            let at = feed_seen
-                .get(g as usize - 1)
-                .unwrap_or_else(|| panic!("ACCEPTED at {g} beyond the feed"));
-            let want = payload(c.id, inc, seq);
-            assert_eq!(
-                at[..],
-                want[..],
-                "ACCEPTED {} {inc}/{seq} at {g}: other message there",
-                c.id
-            );
-        }
-    }
-    let last = feed_seen.len() as u64;
-    assert_eq!(
-        accepted, last,
-        "feed holds messages no one was told were accepted"
-    );
-    for (k, r) in recovery.iter().enumerate() {
-        let (s, why) = stream_of(*r, last, Duration::from_secs(30));
-        if let Some(why) = why {
-            panic!("node {}: {why}", k + 1);
-        }
-        assert!(s == feed_seen, "node {} serves a different stream", k + 1);
-    }
+    // Late frames still on their way to the feed, then the safety checks.
+    w.linger(Duration::from_millis(500))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let summary = w
+        .check()
+        .unwrap_or_else(|e| panic!("{e}; logs in {}", dir.display()));
+    let last = summary.messages;
     net.stop.store(true, Ordering::Relaxed);
     proxy_thread.join().unwrap();
     let kills: Vec<u32> = procs.iter().map(|p| p.kills).collect();
@@ -927,7 +724,7 @@ fn processes_under_faults() {
     println!(
         "ok: {last} messages, {injected} faults, kills per node {kills:?}, power losses \
          {powers:?}, restarts {:?}; traces: spec/tla/check-cluster-traces.sh {}",
-        clients.iter().map(|c| c.restarts).collect::<Vec<_>>(),
+        summary.restarts,
         dir.display()
     );
     if !keep {

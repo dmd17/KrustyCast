@@ -1,0 +1,9 @@
+# 20% of every node's packets duplicated.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: net-duplicate, namespace: krusty}
+spec:
+  action: duplicate
+  mode: all
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  duplicate: {duplicate: "20", correlation: "0"}

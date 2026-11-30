@@ -1,0 +1,13 @@
+# Every 10 s, one node pod is killed (a process crash; its volume stays).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Schedule
+metadata: {name: pod-kill, namespace: krusty}
+spec:
+  schedule: "@every 10s"
+  historyLimit: 10
+  concurrencyPolicy: Forbid
+  type: PodChaos
+  podChaos:
+    action: pod-kill
+    mode: one
+    selector: {namespaces: [krusty], labelSelectors: {app: krusty}}

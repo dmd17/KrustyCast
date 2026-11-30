@@ -1,0 +1,62 @@
+# Three krusty-node pods, each with a volume for its storage and its
+# cluster-shell trace (both survive pod kills), configured from the
+# ConfigMap run.sh renders (krusty-config: node1.toml .. node3.toml).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: krusty, namespace: krusty}
+spec:
+  serviceName: krusty
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {app: krusty}}
+  template:
+    metadata: {labels: {app: krusty}}
+    spec:
+      terminationGracePeriodSeconds: 5
+      containers:
+        - name: node
+          image: krusty:chaos
+          imagePullPolicy: Never
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: config, mountPath: /config}
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: config
+          configMap: {name: krusty-config}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 4Gi}}
+---
+# The workload and checker (krusty-chaos). RUN_* are replaced by run.sh.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: krusty-checker, namespace: krusty}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {app: krusty-checker}}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: checker
+          image: krusty:chaos
+          imagePullPolicy: Never
+          command:
+            - krusty-chaos
+            - --ingress
+            - RUN_INGRESS
+            - --recovery
+            - RUN_RECOVERY
+            - --feed
+            - 0.0.0.0:7900
+            - --rate
+            - "RUN_RATE"
+            - --secs
+            - "RUN_SECS"
+            - --settle
+            - "RUN_SETTLE"

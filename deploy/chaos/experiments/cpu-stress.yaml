@@ -1,0 +1,9 @@
+# CPU stress in every node pod: two workers at full load.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata: {name: cpu-stress, namespace: krusty}
+spec:
+  mode: all
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  stressors:
+    cpu: {workers: 2, load: 100}

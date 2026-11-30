@@ -1,0 +1,9 @@
+# 30% loss (correlated) on the first leader's traffic, for the whole run.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: leader-loss, namespace: krusty}
+spec:
+  action: loss
+  mode: one
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty, role: leader}}
+  loss: {loss: "30", correlation: "25"}

@@ -1,0 +1,6 @@
+# One-node kind cluster for chaos runs (deploy/chaos/run.sh).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: krusty-chaos
+nodes:
+  - role: control-plane

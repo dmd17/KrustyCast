@@ -1,0 +1,19 @@
+# Every 15 s, the node that leads (role=leader, labelled by run.sh) is cut
+# off from the others, both ways, for 8 s: a new election each time.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: Schedule
+metadata: {name: leader-partition, namespace: krusty}
+spec:
+  schedule: "@every 15s"
+  historyLimit: 10
+  concurrencyPolicy: Forbid
+  type: NetworkChaos
+  networkChaos:
+    action: partition
+    mode: one
+    selector: {namespaces: [krusty], labelSelectors: {app: krusty, role: leader}}
+    direction: both
+    target:
+      mode: all
+      selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+    duration: "8s"

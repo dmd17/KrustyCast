@@ -1,0 +1,9 @@
+# 20% loss (correlated) on every node's traffic, for the whole run.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata: {name: net-loss, namespace: krusty}
+spec:
+  action: loss
+  mode: all
+  selector: {namespaces: [krusty], labelSelectors: {app: krusty}}
+  loss: {loss: "20", correlation: "25"}
